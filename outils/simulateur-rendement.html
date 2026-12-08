@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex, nofollow"/>
+<title>Simulateur de rendement — Outil privé</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;500;600&family=DM+Mono:wght@300;400&display=swap"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:#060709;color:#ede8dc;font-family:'Outfit',sans-serif;padding:32px 20px;}
+:root{
+  --txtS:#b0a888;--txtD:#888060;--br:#1a1c26;
+  --g1:#c8a84b;--g2:#f0d878;
+  --fm:'DM Mono',monospace;
+  --pos:#3fae6a;--neg:#c85a4b;
+}
+.wrap{max-width:760px;margin:0 auto;}
+h1{font-size:20px;font-weight:500;color:var(--g1);margin-bottom:6px;}
+.sous-titre{color:var(--txtS);font-size:13px;font-weight:300;margin-bottom:28px;}
+.panneau{background:#0d0e14;border:1px solid var(--br);border-radius:8px;padding:20px;margin-bottom:20px;}
+.grille{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+.champ{margin-bottom:16px;}
+.grille .champ{margin-bottom:0;}
+label{display:block;color:var(--txtD);font-family:var(--fm);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px;}
+input,select{background:rgba(255,255,255,.03);border:1px solid var(--br);color:#ede8dc;border-radius:6px;padding:10px 12px;font-size:13px;font-family:var(--fm);width:100%;outline:none;}
+input:focus,select:focus{border-color:var(--g1);}
+select option{background:#111319;}
+.sous-panneau{display:none;border-top:1px solid var(--br);margin-top:16px;padding-top:16px;}
+.sous-panneau.visible{display:block;}
+.case{display:flex;align-items:center;gap:8px;margin-bottom:16px;}
+.case input{width:auto;}
+.case label{margin-bottom:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--txtS);}
+.raccourcis{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
+.raccourci{background:transparent;border:1px solid var(--br);color:var(--txtS);font-family:var(--fm);font-size:11px;padding:5px 10px;border-radius:4px;cursor:pointer;}
+.raccourci:hover{border-color:var(--g1);color:var(--g1);}
+button.principal{background:linear-gradient(135deg,#9a7020,#c8a84b,#f0d878);border:none;color:#060709;font-weight:600;font-size:12px;letter-spacing:.5px;padding:12px 20px;border-radius:4px;text-transform:uppercase;cursor:pointer;margin-top:8px;width:100%;}
+button.principal:hover{opacity:.85;}
+button.principal:disabled{opacity:.4;cursor:wait;}
+#statut{color:var(--txtD);font-family:var(--fm);font-size:11px;margin-top:10px;min-height:14px;}
+.resultats{display:none;}
+.resultats.visible{display:block;}
+.stat-grille{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;}
+.stat{background:rgba(255,255,255,.02);border:1px solid var(--br);border-radius:6px;padding:14px;}
+.stat-label{color:var(--txtD);font-family:var(--fm);font-size:9px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;}
+.stat-valeur{font-family:var(--fm);font-size:18px;font-weight:400;}
+.stat-valeur.pos{color:var(--pos);}
+.stat-valeur.neg{color:var(--neg);}
+svg{width:100%;height:140px;display:block;}
+.note{color:var(--txtD);font-size:11px;font-weight:300;line-height:1.7;margin-top:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Simulateur de rendement</h1>
+  <p class="sous-titre">Outil privé, non référencé — backtest historique réel sur ETF, actions ou crypto via l'API Twelve Data. Phase 1 : sans fiscalité (à venir).</p>
+
+  <div class="panneau">
+    <div class="champ">
+      <label for="cle-api">Clé API Twelve Data (partagée avec l'outil corrélation, stockée dans ce navigateur)</label>
+      <input id="cle-api" type="password" placeholder="Colle ta clé ici"/>
+    </div>
+    <div class="champ">
+      <label for="symbole">Symbole Twelve Data (ex: AAPL, CW8, BTC/USD, AGG pour un proxy obligataire)</label>
+      <input id="symbole" type="text" placeholder="AAPL" value="AAPL"/>
+    </div>
+    <div class="grille">
+      <div class="champ">
+        <label for="montant">Versement initial (€)</label>
+        <input id="montant" type="number" value="10000" min="0"/>
+      </div>
+      <div class="champ">
+        <label for="versement-mensuel">Versement mensuel (€)</label>
+        <input id="versement-mensuel" type="number" value="0" min="0"/>
+      </div>
+      <div class="champ">
+        <label for="frais">Frais de gestion annuels (%)</label>
+        <input id="frais" type="number" value="0.5" step="0.01" min="0"/>
+      </div>
+      <div class="champ">
+        <label for="date-debut">Date de début</label>
+        <input id="date-debut" type="date"/>
+      </div>
+      <div class="champ">
+        <label for="date-fin">Date de fin</label>
+        <input id="date-fin" type="date"/>
+      </div>
+    </div>
+    <div class="raccourcis">
+      <button class="raccourci" data-annees="1">1 an</button>
+      <button class="raccourci" data-annees="3">3 ans</button>
+      <button class="raccourci" data-annees="5">5 ans</button>
+      <button class="raccourci" data-annees="10">10 ans</button>
+    </div>
+
+    <div class="sous-panneau visible" style="border-top:none;margin-top:16px;padding-top:0;">
+      <div class="champ">
+        <label for="enveloppe">Enveloppe fiscale</label>
+        <select id="enveloppe">
+          <option value="aucune">Aucune (résultat brut, hors fiscalité)</option>
+          <option value="pea">PEA</option>
+          <option value="cto">CTO (Compte-Titres Ordinaire)</option>
+          <option value="per">PER (Plan d'Épargne Retraite)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sous-panneau" id="options-cto">
+      <div class="grille">
+        <div class="champ">
+          <label for="cto-mode">Mode d'imposition</label>
+          <select id="cto-mode">
+            <option value="pfu">Flat tax (PFU, 31,4%)</option>
+            <option value="bareme">Option barème progressif</option>
+          </select>
+        </div>
+        <div class="champ" id="cto-taux-marginal-bloc">
+          <label for="cto-taux-marginal">Taux marginal d'imposition (%)</label>
+          <input id="cto-taux-marginal" type="number" value="30" step="1" min="0" max="45"/>
+        </div>
+      </div>
+      <div class="case" style="margin-top:16px;">
+        <input id="cto-avant-2018" type="checkbox"/>
+        <label for="cto-avant-2018">Titres acquis avant le 1er janvier 2018 (abattement durée de détention possible)</label>
+      </div>
+      <div class="champ" id="cto-regime-bloc" style="display:none;">
+        <label for="cto-regime">Régime d'abattement</label>
+        <select id="cto-regime">
+          <option value="droit_commun">Droit commun (50% 2-8 ans, 65% ≥8 ans)</option>
+          <option value="renforce">Renforcé PME (50% 1-4 ans, 65% 4-8 ans, 85% ≥8 ans)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sous-panneau" id="options-per">
+      <div class="case">
+        <input id="per-deductible" type="checkbox" checked/>
+        <label for="per-deductible">Versements déduits du revenu imposable à l'entrée</label>
+      </div>
+      <div class="grille">
+        <div class="champ">
+          <label for="per-taux-marginal">Taux marginal d'imposition (%)</label>
+          <input id="per-taux-marginal" type="number" value="30" step="1" min="0" max="45"/>
+        </div>
+        <div class="champ">
+          <label for="per-mode-sortie">Mode de sortie</label>
+          <select id="per-mode-sortie">
+            <option value="capital">Capital</option>
+            <option value="rente">Rente viagère</option>
+          </select>
+        </div>
+      </div>
+      <div class="grille" id="per-rente-bloc" style="display:none;margin-top:16px;">
+        <div class="champ">
+          <label for="per-taux-conversion">Taux de conversion en rente (%/an)</label>
+          <input id="per-taux-conversion" type="number" value="4" step="0.1" min="0.1"/>
+        </div>
+        <div class="champ" id="per-age-bloc">
+          <label for="per-age">Âge au premier versement de la rente</label>
+          <input id="per-age" type="number" value="65" step="1" min="18" max="110"/>
+        </div>
+      </div>
+    </div>
+
+    <button class="principal" id="bouton-simuler">Lancer la simulation</button>
+    <div id="statut">—</div>
+  </div>
+
+  <div class="panneau resultats" id="bloc-resultats">
+    <div class="stat-grille">
+      <div class="stat">
+        <div class="stat-label">Total versé</div>
+        <div class="stat-valeur" id="total-verse">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Valeur finale (nette de frais)</div>
+        <div class="stat-valeur" id="valeur-nette">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Gain net</div>
+        <div class="stat-valeur" id="gain-net">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Rendement annualisé net (pondéré des flux)</div>
+        <div class="stat-valeur" id="xirr-net">—</div>
+      </div>
+    </div>
+    <p class="note" id="alerte-eligibilite" style="display:none;margin-top:0;margin-bottom:16px;"></p>
+    <div class="stat-grille" id="stat-grille-fiscal" style="display:none;">
+      <div class="stat">
+        <div class="stat-label" id="label-impot">Impôt total</div>
+        <div class="stat-valeur" id="impot-total">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="label-valeur-fiscale">Valeur nette de fiscalité</div>
+        <div class="stat-valeur" id="valeur-fiscale">—</div>
+      </div>
+    </div>
+    <svg id="courbe" viewBox="0 0 600 140" preserveAspectRatio="none"></svg>
+    <p class="note" id="note-fiscale">Backtest sur données réelles passées — ne préjuge pas des performances futures. Les frais sont appliqués en déduction continue (approximation TER standard). Le rendement annualisé est pondéré des flux (méthode XIRR) pour tenir compte des versements mensuels échelonnés dans le temps.</p>
+  </div>
+</div>
+
+<script src="fiscalite.js"></script>
+<script>
+const champCle = document.getElementById("cle-api");
+const champEnveloppe = document.getElementById("enveloppe");
+const optionsCTO = document.getElementById("options-cto");
+const optionsPER = document.getElementById("options-per");
+const ctoMode = document.getElementById("cto-mode");
+const ctoTauxMarginalBloc = document.getElementById("cto-taux-marginal-bloc");
+const ctoTauxMarginal = document.getElementById("cto-taux-marginal");
+const ctoAvant2018 = document.getElementById("cto-avant-2018");
+const ctoRegimeBloc = document.getElementById("cto-regime-bloc");
+const ctoRegime = document.getElementById("cto-regime");
+const perDeductible = document.getElementById("per-deductible");
+const perTauxMarginal = document.getElementById("per-taux-marginal");
+const perModeSortie = document.getElementById("per-mode-sortie");
+const perRenteBloc = document.getElementById("per-rente-bloc");
+const perTauxConversion = document.getElementById("per-taux-conversion");
+const perAgeBloc = document.getElementById("per-age-bloc");
+const perAge = document.getElementById("per-age");
+
+function actualiserVisibiliteOptionsFiscales() {
+  optionsCTO.classList.toggle("visible", champEnveloppe.value === "cto");
+  optionsPER.classList.toggle("visible", champEnveloppe.value === "per");
+  ctoTauxMarginalBloc.style.display = ctoMode.value === "bareme" ? "" : "none";
+  ctoRegimeBloc.style.display = ctoAvant2018.checked ? "" : "none";
+  perRenteBloc.style.display = perModeSortie.value === "rente" ? "" : "none";
+  perAgeBloc.style.display = (perModeSortie.value === "rente" && !perDeductible.checked) ? "" : "none";
+}
+[champEnveloppe, ctoMode, ctoAvant2018, perModeSortie, perDeductible].forEach(el =>
+  el.addEventListener("change", actualiserVisibiliteOptionsFiscales)
+);
+actualiserVisibiliteOptionsFiscales();
+
+const champSymbole = document.getElementById("symbole");
+const champMontant = document.getElementById("montant");
+const champVersementMensuel = document.getElementById("versement-mensuel");
+const champFrais = document.getElementById("frais");
+const champDateDebut = document.getElementById("date-debut");
+const champDateFin = document.getElementById("date-fin");
+const boutonSimuler = document.getElementById("bouton-simuler");
+const statut = document.getElementById("statut");
+const blocResultats = document.getElementById("bloc-resultats");
+
+champCle.value = localStorage.getItem("cle_api_twelvedata") || "";
+
+const aujourdhui = new Date();
+champDateFin.value = aujourdhui.toISOString().slice(0, 10);
+document.querySelectorAll(".raccourci").forEach(bouton => {
+  bouton.addEventListener("click", () => {
+    const annees = parseInt(bouton.dataset.annees, 10);
+    const debut = new Date(aujourdhui);
+    debut.setFullYear(debut.getFullYear() - annees);
+    champDateDebut.value = debut.toISOString().slice(0, 10);
+  });
+});
+{
+  const debutParDefaut = new Date(aujourdhui);
+  debutParDefaut.setFullYear(debutParDefaut.getFullYear() - 5);
+  champDateDebut.value = debutParDefaut.toISOString().slice(0, 10);
+}
+
+async function recupererHistorique(symbole, cle, dateDebut, dateFin) {
+  const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbole)}&interval=1day&start_date=${dateDebut}&end_date=${dateFin}&outputsize=5000&apikey=${cle}`;
+  const reponse = await fetch(url);
+  const donnees = await reponse.json();
+  if (donnees.status === "error") throw new Error(donnees.message);
+  const valeurs = donnees.values
+    .map(v => ({ date: v.datetime, cloture: parseFloat(v.close) }))
+    .reverse(); // l'API renvoie du plus récent au plus ancien
+  return { valeurs, meta: donnees.meta || {} };
+}
+
+const BOURSES_NON_UE = ["NASDAQ", "NYSE", "NYSE ARCA", "AMEX", "BATS", "CBOE", "OTC", "TSX", "LSE", "HKEX", "TSE", "ASX"];
+
+function verifierEligibilitePEA(meta) {
+  const bourse = (meta.exchange || "").toUpperCase();
+  const type = (meta.type || "").toLowerCase();
+
+  if (type.includes("stock") && BOURSES_NON_UE.some(b => bourse.includes(b))) {
+    return {
+      niveau: "alerte",
+      message: `⚠️ ${meta.symbol || "ce titre"} est coté sur ${meta.exchange} — une action détenue en direct hors UE/EEE n'est PAS éligible au PEA. Ce résultat est illustratif, non transposable à un vrai PEA avec ce titre.`,
+    };
+  }
+  if (type.includes("etf") || type.includes("fund")) {
+    return {
+      niveau: "info",
+      message: `ℹ️ ${meta.symbol || "ce fonds"} est un ETF/fonds : son éligibilité PEA dépend de sa structure UCITS et de son mode de réplication (pas seulement de l'indice suivi) — à vérifier auprès de l'émetteur ou de la liste PEA de ton courtier, non déterminable automatiquement ici.`,
+    };
+  }
+  return {
+    niveau: "info",
+    message: "ℹ️ Éligibilité PEA non vérifiée automatiquement (actions UE/EEE en direct, ou fonds UCITS répondant aux critères PEA) — à confirmer avant tout usage réel.",
+  };
+}
+
+function calculerDatesDeVersement(dateDebut, dateFin) {
+  const dates = [];
+  const courant = new Date(dateDebut);
+  courant.setMonth(courant.getMonth() + 1);
+  const fin = new Date(dateFin);
+  while (courant <= fin) {
+    dates.push(new Date(courant));
+    courant.setMonth(courant.getMonth() + 1);
+  }
+  return dates;
+}
+
+function indexBougieALaDateOuApres(historique, date) {
+  for (let i = 0; i < historique.length; i++) {
+    if (new Date(historique[i].date) >= date) return i;
+  }
+  return -1;
+}
+
+// Comptabilité en "parts" (comme un fonds) : chaque versement achète des parts au prix du jour,
+// ce qui permet de cumuler proprement un versement initial et des versements mensuels récurrents.
+function simulerParts(historique, montantInitial, versementMensuel, fraisAnnuelPct, dateDebut, dateFin) {
+  const fraisJournalier = fraisAnnuelPct / 100 / 365;
+
+  let valeurPart = 1;
+  let parts = montantInitial > 0 ? montantInitial / valeurPart : 0;
+  let totalVerse = montantInitial;
+
+  const datesVersement = versementMensuel > 0 ? calculerDatesDeVersement(dateDebut, dateFin) : [];
+  const indexVersements = new Set(datesVersement.map(d => indexBougieALaDateOuApres(historique, d)).filter(i => i >= 0));
+
+  const cashflows = [];
+  if (montantInitial > 0) cashflows.push({ montant: -montantInitial, date: new Date(historique[0].date) });
+
+  const courbe = [{ date: historique[0].date, valeur: parts * valeurPart }];
+
+  for (let i = 1; i < historique.length; i++) {
+    const rendementBrutJour = historique[i].cloture / historique[i - 1].cloture - 1;
+    valeurPart *= (1 + rendementBrutJour - fraisJournalier);
+
+    if (indexVersements.has(i)) {
+      parts += versementMensuel / valeurPart;
+      totalVerse += versementMensuel;
+      cashflows.push({ montant: -versementMensuel, date: new Date(historique[i].date) });
+    }
+
+    courbe.push({ date: historique[i].date, valeur: parts * valeurPart });
+  }
+
+  const valeurFinale = parts * valeurPart;
+  cashflows.push({ montant: valeurFinale, date: new Date(historique[historique.length - 1].date) });
+
+  return { courbe, totalVerse, valeurFinale, cashflows };
+}
+
+function calculerVAN(cashflows, dateReference, taux) {
+  return cashflows.reduce((somme, cf) => {
+    const annees = (cf.date - dateReference) / (1000 * 60 * 60 * 24 * 365.25);
+    return somme + cf.montant / Math.pow(1 + taux, annees);
+  }, 0);
+}
+
+function calculerXIRR(cashflows) {
+  const dateReference = cashflows[0].date;
+  let bas = -0.99, haut = 10;
+  for (let i = 0; i < 100; i++) {
+    const milieu = (bas + haut) / 2;
+    const van = calculerVAN(cashflows, dateReference, milieu);
+    if (Math.abs(van) < 1e-6) return milieu;
+    if (van > 0) bas = milieu; else haut = milieu;
+  }
+  return (bas + haut) / 2;
+}
+
+function tracerCourbe(courbe) {
+  const svg = document.getElementById("courbe");
+  const valeurs = courbe.map(p => p.valeur);
+  const min = Math.min(...valeurs), max = Math.max(...valeurs);
+  const largeur = 600, hauteur = 140, marge = 6;
+
+  const points = courbe.map((p, i) => {
+    const x = (i / (courbe.length - 1)) * largeur;
+    const y = hauteur - marge - ((p.valeur - min) / (max - min || 1)) * (hauteur - 2 * marge);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+
+  svg.innerHTML = `<polyline points="${points}" fill="none" stroke="#c8a84b" stroke-width="2"/>`;
+}
+
+async function simuler() {
+  const cle = champCle.value.trim();
+  const symbole = champSymbole.value.trim();
+  const montant = parseFloat(champMontant.value) || 0;
+  const versementMensuel = parseFloat(champVersementMensuel.value) || 0;
+  const fraisPct = parseFloat(champFrais.value);
+  const dateDebut = champDateDebut.value;
+  const dateFin = champDateFin.value;
+
+  if (!cle || !symbole || !dateDebut || !dateFin) {
+    statut.textContent = "Renseigne la clé API, le symbole et les dates.";
+    return;
+  }
+  if (montant <= 0 && versementMensuel <= 0) {
+    statut.textContent = "Renseigne un versement initial ou un versement mensuel.";
+    return;
+  }
+  localStorage.setItem("cle_api_twelvedata", cle);
+
+  boutonSimuler.disabled = true;
+  statut.textContent = "Récupération de l'historique en cours...";
+
+  try {
+    const { valeurs: historique, meta } = await recupererHistorique(symbole, cle, dateDebut, dateFin);
+    if (historique.length < 2) throw new Error("Pas assez de données sur cette période pour ce symbole.");
+
+    const resultat = simulerParts(historique, montant, versementMensuel, fraisPct, dateDebut, dateFin);
+    resultat.metaSymbole = meta;
+
+    document.getElementById("total-verse").textContent = resultat.totalVerse.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+    document.getElementById("valeur-nette").textContent = resultat.valeurFinale.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+    const gainNet = resultat.valeurFinale - resultat.totalVerse;
+    const gainNetEl = document.getElementById("gain-net");
+    gainNetEl.textContent = `${gainNet >= 0 ? "+" : ""}${gainNet.toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}`;
+    gainNetEl.className = "stat-valeur " + (gainNet >= 0 ? "pos" : "neg");
+
+    const xirrNet = calculerXIRR(resultat.cashflows);
+    const xirrEl = document.getElementById("xirr-net");
+    xirrEl.textContent = `${xirrNet >= 0 ? "+" : ""}${(xirrNet * 100).toFixed(2)}% / an`;
+    xirrEl.className = "stat-valeur " + (xirrNet >= 0 ? "pos" : "neg");
+
+    tracerCourbe(resultat.courbe);
+    appliquerFiscalite(resultat, dateDebut, dateFin);
+
+    blocResultats.classList.add("visible");
+    const nbVersements = resultat.cashflows.length - (montant > 0 ? 2 : 1);
+    statut.textContent = `Simulation sur ${historique.length} jours de cotation, du ${dateDebut} au ${dateFin}` +
+      (versementMensuel > 0 ? ` (${nbVersements} versements mensuels)` : "") + ".";
+  } catch (erreur) {
+    statut.textContent = `Erreur : ${erreur.message}`;
+  } finally {
+    boutonSimuler.disabled = false;
+  }
+}
+
+function afficherStatFiscale(id, valeur, estMontant = true) {
+  const el = document.getElementById(id);
+  el.textContent = estMontant
+    ? `${valeur >= 0 ? "" : "-"}${Math.abs(valeur).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}`
+    : valeur;
+}
+
+function afficherAlerteEligibilite(enveloppe, meta) {
+  const alerte = document.getElementById("alerte-eligibilite");
+
+  if (enveloppe === "pea") {
+    const { niveau, message } = verifierEligibilitePEA(meta);
+    alerte.textContent = message;
+    alerte.style.color = niveau === "alerte" ? "var(--neg)" : "var(--txtD)";
+    alerte.style.display = "";
+    return;
+  }
+
+  if (enveloppe === "per") {
+    alerte.textContent = "ℹ️ Un PER n'a pas de restriction géographique réglementaire comme le PEA, mais chaque contrat a son propre univers d'investissement défini par l'établissement gestionnaire — vérifie que ce titre/fonds fait bien partie des supports proposés par ce PER précis.";
+    alerte.style.color = "var(--txtD)";
+    alerte.style.display = "";
+    return;
+  }
+
+  alerte.style.display = "none";
+}
+
+function appliquerFiscalite(resultat, dateDebut, dateFin) {
+  const enveloppe = champEnveloppe.value;
+  const blocFiscal = document.getElementById("stat-grille-fiscal");
+  const noteFiscale = document.getElementById("note-fiscale");
+
+  afficherAlerteEligibilite(enveloppe, resultat.metaSymbole || {});
+
+  if (enveloppe === "aucune") {
+    blocFiscal.style.display = "none";
+    return;
+  }
+  blocFiscal.style.display = "";
+
+  const dureeDetentionAns = (new Date(dateFin) - new Date(dateDebut)) / (1000 * 60 * 60 * 24 * 365.25);
+
+  if (enveloppe === "pea") {
+    const r = calculerImpotPEA({ montantInvesti: resultat.totalVerse, valeurFinale: resultat.valeurFinale, dureeDetentionAns });
+    document.getElementById("label-impot").textContent = "Impôt (IR + PS)";
+    document.getElementById("label-valeur-fiscale").textContent = "Valeur nette de fiscalité";
+    afficherStatFiscale("impot-total", r.impot);
+    afficherStatFiscale("valeur-fiscale", r.valeurNette);
+    noteFiscale.textContent = dureeDetentionAns >= 5
+      ? "PEA ≥ 5 ans : gain exonéré d'impôt sur le revenu, seuls les prélèvements sociaux (18,6%) restent dus."
+      : "PEA < 5 ans : le retrait clôture le plan, gain taxé à 31,4% (12,8% IR + 18,6% PS).";
+    return;
+  }
+
+  if (enveloppe === "cto") {
+    const mode = ctoMode.value;
+    const r = calculerImpotCTO({
+      montantInvesti: resultat.totalVerse, valeurFinale: resultat.valeurFinale, mode,
+      tauxMarginalIR: mode === "bareme" ? parseFloat(ctoTauxMarginal.value) / 100 : null,
+      dureeDetentionAns, acquisAvant2018: ctoAvant2018.checked, regimeAbattement: ctoRegime.value,
+    });
+    document.getElementById("label-impot").textContent = "Impôt (IR + PS)";
+    document.getElementById("label-valeur-fiscale").textContent = "Valeur nette de fiscalité";
+    afficherStatFiscale("impot-total", r.impot);
+    afficherStatFiscale("valeur-fiscale", r.valeurNette);
+    noteFiscale.textContent = mode === "pfu"
+      ? "CTO en flat tax (PFU) : 31,4% sur la plus-value (12,8% IR + 18,6% PS)."
+      : `CTO au barème : abattement pour durée de détention ${r.abattementApplique > 0 ? (r.abattementApplique * 100) + "% appliqué sur l'IR" : "non applicable"} (jamais sur les PS).`;
+    return;
+  }
+
+  if (enveloppe === "per") {
+    const deductible = perDeductible.checked;
+    const tauxMarginalIR = parseFloat(perTauxMarginal.value) / 100;
+    const modeSortie = perModeSortie.value;
+
+    if (modeSortie === "capital") {
+      const r = calculerImpotPERCapital({ totalVerse: resultat.totalVerse, valeurFinale: resultat.valeurFinale, versementsDeduits: deductible, tauxMarginalIR });
+      document.getElementById("label-impot").textContent = "Impôt (versements + plus-value)";
+      document.getElementById("label-valeur-fiscale").textContent = "Valeur nette de fiscalité";
+      afficherStatFiscale("impot-total", r.impot);
+      afficherStatFiscale("valeur-fiscale", r.valeurNette);
+      noteFiscale.textContent = deductible
+        ? "PER capital, versements déduits : part versements imposée au barème, part plus-value taxée à 31,4%."
+        : "PER capital, versements non déduits : versements exonérés, plus-value taxée aux seuls prélèvements sociaux (18,6%).";
+    } else {
+      const tauxConversion = parseFloat(perTauxConversion.value) / 100;
+      const renteAnnuelleBrute = resultat.valeurFinale * tauxConversion;
+      const r = calculerImpotPERRenteAnnuelle({
+        renteAnnuelleBrute, versementsDeduits: deductible, tauxMarginalIR,
+        agePremierVersement: deductible ? null : parseInt(perAge.value, 10),
+      });
+      document.getElementById("label-impot").textContent = "Impôt annuel sur la rente";
+      document.getElementById("label-valeur-fiscale").textContent = "Rente annuelle nette";
+      afficherStatFiscale("impot-total", r.impot);
+      afficherStatFiscale("valeur-fiscale", r.renteNetteAnnuelle);
+      noteFiscale.textContent = `Rente annuelle brute estimée : ${renteAnnuelleBrute.toLocaleString("fr-FR", { style: "currency", currency: "EUR" })} ` +
+        `(capital × taux de conversion, hypothèse illustrative — les tables réelles varient par assureur/âge/genre). ` +
+        `Régime appliqué : ${r.regime === "pension_de_retraite" ? "pension de retraite (10% abattement + PS revenus de remplacement)" : `rente viagère à titre onéreux (${(r.fractionImposable * 100).toFixed(0)}% imposable selon l'âge)`}.`;
+    }
+  }
+}
+
+boutonSimuler.addEventListener("click", simuler);
+</script>
+</body>
+</html>

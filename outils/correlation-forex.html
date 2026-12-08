@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex, nofollow"/>
+<title>Corrélation Forex — Outil privé</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;500;600&family=DM+Mono:wght@300;400&display=swap"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:#060709;color:#ede8dc;font-family:'Outfit',sans-serif;padding:32px 20px;}
+:root{
+  --txtS:#b0a888;--txtD:#888060;--br:#1a1c26;
+  --g1:#c8a84b;--g2:#f0d878;
+  --fm:'DM Mono',monospace;
+  --pos:#3fae6a;--neg:#c85a4b;
+}
+.wrap{max-width:900px;margin:0 auto;}
+h1{font-size:20px;font-weight:500;color:var(--g1);margin-bottom:6px;}
+.sous-titre{color:var(--txtS);font-size:13px;font-weight:300;margin-bottom:28px;}
+.panneau{background:#0d0e14;border:1px solid var(--br);border-radius:8px;padding:20px;margin-bottom:20px;}
+label{display:block;color:var(--txtD);font-family:var(--fm);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px;}
+input{background:rgba(255,255,255,.03);border:1px solid var(--br);color:#ede8dc;border-radius:6px;padding:10px 12px;font-size:13px;font-family:var(--fm);width:100%;outline:none;}
+input:focus{border-color:var(--g1);}
+button{background:linear-gradient(135deg,#9a7020,#c8a84b,#f0d878);border:none;color:#060709;font-weight:600;font-size:12px;letter-spacing:.5px;padding:10px 18px;border-radius:4px;text-transform:uppercase;cursor:pointer;margin-top:12px;}
+button:hover{opacity:.85;}
+button:disabled{opacity:.4;cursor:wait;}
+#statut{color:var(--txtD);font-family:var(--fm);font-size:11px;margin-top:10px;}
+table{width:100%;border-collapse:collapse;font-family:var(--fm);font-size:12px;}
+th,td{padding:8px 6px;text-align:center;border:1px solid var(--br);}
+th{color:var(--txtS);font-weight:400;font-size:10px;}
+td.diag{color:var(--txtD);}
+.legende{display:flex;gap:16px;align-items:center;margin-top:14px;color:var(--txtD);font-family:var(--fm);font-size:10px;}
+.puce{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Corrélation Forex</h1>
+  <p class="sous-titre">Outil privé, non référencé — calcule la corrélation des rendements récents entre paires majeures via l'API Twelve Data.</p>
+
+  <div class="panneau">
+    <label for="cle-api">Clé API Twelve Data (gratuite sur twelvedata.com, stockée uniquement dans ce navigateur)</label>
+    <input id="cle-api" type="password" placeholder="Colle ta clé ici"/>
+    <button id="bouton-rafraichir">Rafraîchir maintenant</button>
+    <div id="statut">—</div>
+  </div>
+
+  <div class="panneau">
+    <table id="table-correlation"><tbody></tbody></table>
+    <div class="legende">
+      <span><span class="puce" style="background:var(--pos);"></span>corrélation positive</span>
+      <span><span class="puce" style="background:var(--neg);"></span>corrélation négative</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const PAIRES = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CHF", "USD/CAD", "NZD/USD"];
+const INTERVALLE = "15min";
+const NB_BOUGIES = 50;
+const RAFRAICHISSEMENT_MS = 15 * 60 * 1000; // 15 min : au-delà, le quota gratuit Twelve Data (800 req/jour) est dépassé avec 7 paires
+
+const champCle = document.getElementById("cle-api");
+const boutonRafraichir = document.getElementById("bouton-rafraichir");
+const statut = document.getElementById("statut");
+const table = document.getElementById("table-correlation").querySelector("tbody");
+
+champCle.value = localStorage.getItem("cle_api_twelvedata") || "";
+
+async function recupererCloture(paire, cle) {
+  const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(paire)}&interval=${INTERVALLE}&outputsize=${NB_BOUGIES}&apikey=${cle}`;
+  const reponse = await fetch(url);
+  const donnees = await reponse.json();
+  if (donnees.status === "error") throw new Error(`${paire} : ${donnees.message}`);
+  return donnees.values.map(v => parseFloat(v.close)).reverse(); // l'API renvoie du plus récent au plus ancien
+}
+
+function calculerRendements(clotures) {
+  const rendements = [];
+  for (let i = 1; i < clotures.length; i++) {
+    rendements.push(clotures[i] / clotures[i - 1] - 1);
+  }
+  return rendements;
+}
+
+function correlationPearson(a, b) {
+  const n = Math.min(a.length, b.length);
+  const moyenneA = a.slice(0, n).reduce((s, x) => s + x, 0) / n;
+  const moyenneB = b.slice(0, n).reduce((s, x) => s + x, 0) / n;
+  let covariance = 0, varianceA = 0, varianceB = 0;
+  for (let i = 0; i < n; i++) {
+    const ecartA = a[i] - moyenneA;
+    const ecartB = b[i] - moyenneB;
+    covariance += ecartA * ecartB;
+    varianceA += ecartA * ecartA;
+    varianceB += ecartB * ecartB;
+  }
+  return covariance / Math.sqrt(varianceA * varianceB);
+}
+
+function couleurCellule(valeur) {
+  const intensite = Math.round(Math.abs(valeur) * 180);
+  return valeur >= 0 ? `rgba(63,174,106,${Math.abs(valeur)})` : `rgba(200,90,75,${Math.abs(valeur)})`;
+}
+
+function afficherMatrice(rendementsParPaire) {
+  table.innerHTML = "";
+
+  const ligneEntete = document.createElement("tr");
+  ligneEntete.appendChild(document.createElement("th"));
+  PAIRES.forEach(p => {
+    const th = document.createElement("th");
+    th.textContent = p;
+    ligneEntete.appendChild(th);
+  });
+  table.appendChild(ligneEntete);
+
+  PAIRES.forEach(paireLigne => {
+    const ligne = document.createElement("tr");
+    const enteteLigne = document.createElement("th");
+    enteteLigne.textContent = paireLigne;
+    ligne.appendChild(enteteLigne);
+
+    PAIRES.forEach(paireColonne => {
+      const cellule = document.createElement("td");
+      if (paireLigne === paireColonne) {
+        cellule.textContent = "1.00";
+        cellule.className = "diag";
+      } else {
+        const valeur = correlationPearson(rendementsParPaire[paireLigne], rendementsParPaire[paireColonne]);
+        cellule.textContent = valeur.toFixed(2);
+        cellule.style.background = couleurCellule(valeur);
+      }
+      ligne.appendChild(cellule);
+    });
+    table.appendChild(ligne);
+  });
+}
+
+async function rafraichir() {
+  const cle = champCle.value.trim();
+  if (!cle) {
+    statut.textContent = "Renseigne ta clé API Twelve Data avant de rafraîchir.";
+    return;
+  }
+  localStorage.setItem("cle_api_twelvedata", cle);
+
+  boutonRafraichir.disabled = true;
+  statut.textContent = "Récupération des cours en cours...";
+
+  try {
+    const rendementsParPaire = {};
+    for (const paire of PAIRES) {
+      const clotures = await recupererCloture(paire, cle);
+      rendementsParPaire[paire] = calculerRendements(clotures);
+    }
+    afficherMatrice(rendementsParPaire);
+    statut.textContent = `Mis à jour à ${new Date().toLocaleTimeString("fr-FR")} — prochain rafraîchissement automatique dans ${RAFRAICHISSEMENT_MS / 60000} min`;
+  } catch (erreur) {
+    statut.textContent = `Erreur : ${erreur.message}`;
+  } finally {
+    boutonRafraichir.disabled = false;
+  }
+}
+
+boutonRafraichir.addEventListener("click", rafraichir);
+setInterval(rafraichir, RAFRAICHISSEMENT_MS);
+if (champCle.value) rafraichir();
+</script>
+</body>
+</html>
